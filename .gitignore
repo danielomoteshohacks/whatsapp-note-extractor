@@ -229,3 +229,9 @@ data/
 # Virtual environment
 venv/
 .venv/
+# Chats are personal data: never commit an export (the synthetic samples are the exception)
+*.zip
+!samples/synthetic_chat.zip
+WhatsApp Chat*.txt
+_chat.txt
+CLAUDE.md

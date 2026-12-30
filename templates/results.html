@@ -180,6 +180,7 @@
             .filter-pills { gap: 6px; }
             .pill { font-size: 12px; padding: 6px 12px; }
         }
+            .ai-answer { white-space: pre-wrap; }
     </style>
 </head>
 <body>
@@ -193,7 +194,7 @@
             </div>
         </div>
         <div class="navbar-actions">
-            <a href="/" class="btn btn-secondary">Dashboard</a>
+            <a href="/dashboard" class="btn btn-secondary">Dashboard</a>
             <a href="/" class="btn btn-primary">Upload Another File</a>
             <button class="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme">
                 <span id="theme-icon">⏾</span>
@@ -221,7 +222,7 @@
                 </div>
             </div>
             <div class="ai-divider"></div>
-            <div class="ai-answer">{{ query_summary | replace('\n', '<br>') | replace('**', '') | safe }}</div>
+            <div class="ai-answer">{{ query_summary }}</div>
         </div>
 
         {% if messages %}

@@ -126,51 +126,14 @@ def test_entity_summary():
     print(f"   Summary: {summary}")
 
 
-# ─── TEST 5: REAL EXPORT ──────────────────────────────────────────────────────
-# Runs entity extraction on the first 20 messages of the real export
-# and prints a summary of what was found. We only process 20 messages
-# to avoid using too much free tier quota during testing.
-
-def test_real_export_sample():
-    from parser.whatsapp_parser import parse_export, extract_whatsapp_zip
-
-    zip_files = [f for f in os.listdir('data') if f.endswith('.zip')]
-    if not zip_files:
-        print("[SKIPPED] Test 5: No zip file found in data/ folder")
-        return
-
-    zip_path = os.path.join('data', zip_files[0])
-    txt_path = extract_whatsapp_zip(zip_path)
-    all_messages = parse_export(txt_path)
-
-    # Only process first 20 non-system, non-media messages to save quota
-    sample = [
-        m for m in all_messages
-        if not m.is_media and not m.is_system
-    ][:20]
-
-    result = extract_entities(sample)
-    summary = entity_summary(result)
-
-    print(f"\n[PASSED] Test 5: Real export sample processed")
-    print(f"   Messages processed : {len(sample)}")
-    print(f"   Entity summary     : {summary}")
-    print(f"\n   Sample entities from first 5 messages with results:")
-    count = 0
-    for m in result:
-        if m.entities and count < 5:
-            print(f"   [{m.sender}]: {m.content[:50]}")
-            for e in m.entities:
-                print(f"      -> {e.category}: '{e.text}' (confidence: {e.confidence})")
-            count += 1
+def test_identical_messages_each_get_entities():
+    messages = [Message(datetime(2026, 4, 20), "Ada", "Submit on Friday please", False, False) for _ in range(2)]
+    assert all(m.entities for m in extract_entities(messages))
 
 
-# ─── RUN ALL TESTS ────────────────────────────────────────────────────────────
-if __name__ == "__main__":
-    print("Running entity extractor tests...\n")
-    test_client_connection()
-    test_entity_extraction()
-    test_skips_media_and_system()
-    test_entity_summary()
-    test_real_export_sample()
-    print("\nAll entity extractor tests complete.")
+def test_batches_and_message_cap(fake_azure, monkeypatch):
+    monkeypatch.setenv("AZURE_MAX_MESSAGES", "7")
+    messages = [Message(datetime(2026, 4, 20), "Ada", f"Synthetic message {i}", False, False) for i in range(12)]
+    extract_entities(messages)
+    assert [len(b) for b in fake_azure.batches] == [5, 2]
+    assert fake_azure.batches[-1][-1] == "Synthetic message 11"  # newest are kept

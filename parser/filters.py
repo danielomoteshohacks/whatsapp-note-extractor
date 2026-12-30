@@ -106,13 +106,23 @@ DEADLINE_KEYWORDS = [
     "take note", "note this", "please note",
 ]
 
+# Fallback date and time detection, so the filter still works without Azure and
+# catches times Azure misses (the links filter does the same for URLs).
+DATE_PATTERN = re.compile(
+    r"\b(today|tonight|tomorrow|midnight|noon|monday|tuesday|wednesday|thursday|friday|"
+    r"saturday|sunday|next week|\d{1,2}\s?[ap]m|\d{1,2}:\d{2}|\d{1,2}(st|nd|rd|th)|"
+    r"\d{1,2}\s(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*|\d{1,2}/\d{1,2})\b",
+    re.IGNORECASE
+)
+
+
 def filter_deadlines(messages: list[Message]) -> list[Message]:
     results = []
     for m in messages:
         if m.is_system or m.is_media:
             continue
 
-        has_datetime = "DateTime" in get_entity_categories(m)
+        has_datetime = "DateTime" in get_entity_categories(m) or bool(DATE_PATTERN.search(m.content))
         if not has_datetime:
             continue
 

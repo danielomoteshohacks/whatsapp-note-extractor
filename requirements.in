@@ -1,0 +1,5 @@
+flask
+gunicorn
+python-dotenv
+azure-ai-textanalytics
+google-genai

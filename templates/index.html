@@ -162,11 +162,12 @@
                 <div class="upload-area" onclick="document.getElementById('file-input').click()">
                     <div class="upload-icon-box">↑</div>
                     <div class="upload-label">Click to select your WhatsApp export</div>
-                    <div class="upload-hint">Accepts .zip files only</div>
+                    <div class="upload-hint">A .zip or .txt export, up to 20 MB</div>
                     <div id="file-name" class="file-pill"></div>
                 </div>
-                <input type="file" id="file-input" name="file" accept=".zip" onchange="handleFileSelect(this)">
+                <input type="file" id="file-input" name="file" accept=".zip,.txt" onchange="handleFileSelect(this)">
                 <button type="submit" class="submit-btn">Analyse Chat</button>
+                <p style="font-size: 12px; margin-top: 12px; color: var(--text-secondary);">Message text may be sent to Microsoft Azure and Google Gemini for analysis. The server keeps your chat in memory for up to an hour. Only upload chats you are allowed to share.</p>
             </form>
         </div>
     </main>
@@ -206,14 +207,14 @@
 
         const loadMessages = [
             "Parsing messages...",
-            "Running Azure AI entity extraction...",
+            "Extracting entities...",
             "Extracting key phrases...",
             "Building your dashboard...",
             "Almost ready...",
         ];
         const loadSteps = [
             { progress: 8,  label: "Reading export file..." },
-            { progress: 28, label: "Extracting entities with Azure AI..." },
+            { progress: 28, label: "Extracting entities..." },
             { progress: 52, label: "Running key phrase extraction..." },
             { progress: 74, label: "Building filter index..." },
             { progress: 92, label: "Finalising dashboard..." },

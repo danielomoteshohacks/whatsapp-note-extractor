@@ -230,6 +230,8 @@
             .filter-pills { gap: 6px; }
             .pill { font-size: 12px; padding: 6px 12px; }
         }
+            .notice { border: 1px solid var(--border); border-left: 3px solid #f59e0b; background: var(--surface);
+                  border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
     </style>
 </head>
 <body>
@@ -266,6 +268,10 @@
                 <strong>{{ stats.active_days }}</strong> active days
             </p>
         </div>
+
+        {% for notice in notices %}
+        <p class="notice">{{ notice }}</p>
+        {% endfor %}
 
         <p class="section-title">Quick Filters</p>
         <div class="filter-pills">
@@ -315,7 +321,7 @@
             </div>
             <div class="stat-card c5">
                 <div class="stat-label">Most Active Hour</div>
-                <div class="stat-value">{{ stats.most_active_hour }}:00</div>
+                <div class="stat-value">{{ stats.most_active_hour ~ ":00" if stats.most_active_hour is not none else "n/a" }}</div>
                 <div class="stat-desc">24-hour time</div>
             </div>
             <div class="stat-card c6">
@@ -362,7 +368,7 @@
 
         <p class="section-title">Entities Detected</p>
         <div class="wide-card">
-            <div class="wide-card-title">What Azure AI Found</div>
+            <div class="wide-card-title">Entities by category</div>
             <p class="wide-card-meta">Named entities automatically extracted from messages by Azure AI Language</p>
             {% if entity_summary %}
             <div class="entity-pills">
@@ -382,7 +388,7 @@
         <div class="wide-card">
             <div class="wide-card-title">Top 10 Words</div>
             <p class="wide-card-meta">Most frequently used words excluding common filler words</p>
-            {% set max_word_count = stats.most_used_words[0][1] %}
+            {% set max_word_count = stats.most_used_words[0][1] if stats.most_used_words else 1 %}
             <div class="word-pills">
                 {% for word, count in stats.most_used_words %}
                 <div class="word-pill">
@@ -399,7 +405,7 @@
         const hourDist = {{ stats.hour_distribution | tojson }};
         const hourLabels = Array.from({length: 24}, (_, i) => i + ':00');
         const hourData = Array.from({length: 24}, (_, i) => hourDist[i] || 0);
-        const mostActiveHour = {{ stats.most_active_hour }};
+        const mostActiveHour = {{ stats.most_active_hour | tojson }};
 
         const hourColors = hourData.map((_, i) =>
             i === mostActiveHour ? '#1a1a2e' : '#e0e0ea'
