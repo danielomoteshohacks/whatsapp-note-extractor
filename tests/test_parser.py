@@ -5,7 +5,15 @@ import os
 # the test file wouldn't know where whatsapp_parser.py lives
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 
+import tempfile
+import zipfile
+
+import pytest
+from conftest import SAMPLES
+
 from parser.whatsapp_parser import parse_export, extract_whatsapp_zip, Message
+
+SCRATCH = os.path.join(tempfile.mkdtemp(), "chat.txt")
 
 
 # ─── TEST 1: NORMAL MESSAGE ───────────────────────────────────────────────────
@@ -15,10 +23,10 @@ from parser.whatsapp_parser import parse_export, extract_whatsapp_zip, Message
 def test_normal_message():
     # Write a sample export line to a temporary file
     sample = "18/04/2026, 19:49 - Felix: Hello bro\n"
-    with open("tests/temp_test.txt", "w", encoding="utf-8") as f:
+    with open(SCRATCH, "w", encoding="utf-8") as f:
         f.write(sample)
 
-    messages = parse_export("tests/temp_test.txt")
+    messages = parse_export(SCRATCH)
 
     assert len(messages) == 1, "Should have parsed exactly 1 message"
     assert messages[0].sender == "Felix", "Sender should be Felix"
@@ -33,10 +41,10 @@ def test_normal_message():
 
 def test_media_message():
     sample = "24/04/2026, 19:22 - Felix: <Media omitted>\n"
-    with open("tests/temp_test.txt", "w", encoding="utf-8") as f:
+    with open(SCRATCH, "w", encoding="utf-8") as f:
         f.write(sample)
 
-    messages = parse_export("tests/temp_test.txt")
+    messages = parse_export(SCRATCH)
 
     assert len(messages) == 1, "Should have parsed exactly 1 message"
     assert messages[0].is_media == True, "Should be flagged as media"
@@ -49,10 +57,10 @@ def test_media_message():
 
 def test_system_message():
     sample = "17/04/2026, 17:36 - Daniel: Messages and calls are end-to-end encrypted. Only people in this chat can read them.\n"
-    with open("tests/temp_test.txt", "w", encoding="utf-8") as f:
+    with open(SCRATCH, "w", encoding="utf-8") as f:
         f.write(sample)
 
-    messages = parse_export("tests/temp_test.txt")
+    messages = parse_export(SCRATCH)
 
     assert len(messages) == 1, "Should have parsed exactly 1 message"
     assert messages[0].is_system == True, "Should be flagged as system message"
@@ -70,62 +78,60 @@ def test_multiline_message():
         "18/04/2026, 19:49 - Felix: Good evening\n"
         "How are you doing today?\n"
     )
-    with open("tests/temp_test.txt", "w", encoding="utf-8") as f:
+    with open(SCRATCH, "w", encoding="utf-8") as f:
         f.write(sample)
 
-    messages = parse_export("tests/temp_test.txt")
+    messages = parse_export(SCRATCH)
 
     assert len(messages) == 1, "Multiline message should be joined into 1 message"
     assert "How are you doing today?" in messages[0].content, "Second line should be part of the message content"
     print("[PASSED] Test 4: Multiline message joined correctly")
 
 
-# ─── TEST 5: REAL EXPORT FILE ─────────────────────────────────────────────────
-# This is the most important test — it runs the parser on a real WhatsApp export.
-# First it calls extract_whatsapp_zip() to unzip the export from the data/ folder,
-# which gives us the path to the extracted .txt file.
-# Then it runs parse_export() on that .txt file and prints a summary so we can
-# visually confirm the results look correct — total messages, media count,
-# system message count, and a preview of the first 3 messages.
-
-def test_real_export():
-    # Automatically find the first zip file in the data/ folder
-    # This avoids hardcoding the filename which can cause path issues on Windows
-    zip_files = [f for f in os.listdir('data') if f.endswith('.zip')]
-    if not zip_files:
-        print("[SKIPPED] Test 5 skipped: No zip file found in data/ folder")
-        return
-    zip_path = os.path.join('data', zip_files[0])
-
-    # Extract the .txt from the zip and get its path
-    filepath = extract_whatsapp_zip(zip_path)
-
-    # Run the parser on the extracted .txt file
-    messages = parse_export(filepath)
-
-    print(f"\n[PASSED] Test 5: Real export parsed successfully")
-    print(f"   Total messages  : {len(messages)}")
-    print(f"   Media messages  : {sum(1 for m in messages if m.is_media)}")
-    print(f"   System messages : {sum(1 for m in messages if m.is_system)}")
-    print(f"\n   First 3 messages:")
-    for m in messages[:3]:
-        print(f"   [{m.timestamp}] {m.sender}: {m.content[:60]}")
+def parse_text(text):
+    with open(SCRATCH, "w", encoding="utf-8") as f:
+        f.write(text)
+    return parse_export(SCRATCH)
 
 
-# ─── RUN ALL TESTS ────────────────────────────────────────────────────────────
-# This block only runs when you execute this file directly with Python.
-# It calls each test function one by one and cleans up the temp file at the end.
+@pytest.mark.parametrize("line", [
+    "18/04/26, 7:49 pm - Ada: hi",
+    "18/04/26, 7:49\u202fpm - Ada: hi",
+    "18/04/2026, 19:49 - Ada: hi",
+    "4/18/26, 7:49 PM - Ada: hi",
+    "[18/04/2026, 7:49:10 PM] Ada: hi",
+])
+def test_timestamp_formats(line):
+    (message,) = parse_text(line)
+    assert (message.sender, message.content) == ("Ada", "hi")
+    assert message.timestamp.strftime("%Y-%m-%d %H:%M") == "2026-04-18 19:49"
 
-if __name__ == "__main__":
-    print("Running parser tests...\n")
-    test_normal_message()
-    test_media_message()
-    test_system_message()
-    test_multiline_message()
-    test_real_export()
 
-    # Clean up the temporary file created during tests 1-4
-    if os.path.exists("tests/temp_test.txt"):
-        os.remove("tests/temp_test.txt")
+def test_ordinary_words_are_not_system_events():
+    (message,) = parse_text("18/04/2026, 19:49 - Ada: I added the notes before I left\n")
+    assert not message.is_system
 
-    print("\nAll tests complete.")
+
+def test_system_lines_are_not_glued_to_messages():
+    messages = parse_text(
+        "18/04/2026, 19:49 - Ada: hi\n"
+        "18/04/2026, 19:50 - Ada added Bola\n"
+        "[18/04/2026, 19:51:00] Study Group: \u200eAda added you\n"
+    )
+    assert [(m.content, m.is_system) for m in messages] == [("hi", False), ("\u200eAda added you", True)]
+
+
+def test_synthetic_sample_zip(tmp_path):
+    path = extract_whatsapp_zip(os.path.join(SAMPLES, "synthetic_chat.zip"), str(tmp_path))
+    messages = parse_export(path)
+    assert len(messages) == 14
+    assert sum(m.is_media for m in messages) == 2
+    assert len({m.sender for m in messages}) == 5
+    assert all(m.timestamp for m in messages)
+
+
+def test_zip_without_chat_is_rejected(tmp_path):
+    with zipfile.ZipFile(tmp_path / "empty.zip", "w") as archive:
+        archive.writestr("photo.jpg", b"x")
+    with pytest.raises(ValueError):
+        extract_whatsapp_zip(str(tmp_path / "empty.zip"), str(tmp_path))

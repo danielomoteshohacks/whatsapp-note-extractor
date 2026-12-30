@@ -1,0 +1,18 @@
+12/01/2026, 08:00 - Messages and calls are end-to-end encrypted. No one outside of this chat can read them.
+12/01/2026, 08:01 - Ada Sample created group "Demo Study Group (synthetic)"
+12/01/2026, 08:05 - Ada Sample: Good morning everyone, this is a made-up chat for testing the app.
+12/01/2026, 08:07 - Bola Test: Morning! Who has the timetable for this week?
+12/01/2026, 08:10 - Chidi Mock: <Media omitted>
+12/01/2026, 08:12 - Ada Sample: Attention all, the DEMO 101 assignment is due on Friday 5pm. Submit on https://example.com/submit
+13/01/2026, 09:15 - Dayo Fake: Abeg who get the note for DEMO 101?
+13/01/2026, 09:20 - Bola Test: I added the notes to the shared folder before I left, check www.example.org/notes
+13/01/2026, 13:02 - Chidi Mock: Wetin be the venue for the test tomorrow?
+13/01/2026, 13:05 - Ada Sample: Please note: the DEMO 101 test don move to Room 3, Monday 10am.
+Bring your student ID and two pens.
+14/01/2026, 19:30 - Dayo Fake: Registration closes tonight, make una submit before midnight
+14/01/2026, 19:32 - Bola Test: Thanks for the reminder
+14/01/2026, 19:40 - Chidi Mock: <Media omitted>
+15/01/2026, 10:00 - Ada Sample added Efe Example
+15/01/2026, 10:04 - Efe Example: Hello, I just joined. Is there any update about the project?
+15/01/2026, 10:30 - Ada Sample: Project groups are out. Meeting by 4pm on Thursday in the demo library.
+16/01/2026, 21:00 - Dayo Fake: Lol okay

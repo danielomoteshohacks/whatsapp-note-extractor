@@ -21,7 +21,8 @@ from parser.whatsapp_parser import Message
 
 load_dotenv()
 
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+# gemini-2.5-flash was shut down on 1 December 2026, so the id is configurable.
+GEMINI_MODEL = os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite"
 MAX_CONTEXT_MESSAGES = 60  # Maximum messages to send to Gemini as context
 
 
@@ -110,6 +111,9 @@ def format_context(messages: list[Message]) -> str:
 # Gemini synthesizes a human-readable answer from the chat context.
 
 def generate_answer(query: str, context_messages: list[Message]) -> str:
+    if not os.getenv("GEMINI_API_KEY"):
+        return ("AI answers are switched off because GEMINI_API_KEY is not set. "
+                "The closest matching messages are listed below.")
     client = get_gemini_client()
     context = format_context(context_messages)
 
@@ -120,7 +124,7 @@ Answer the question below using ONLY information from the provided chat messages
 Rules:
 - Start directly with the answer. Never say "Based on the messages" or "I found" or "Here's what I found".
 - Use line breaks between points for readability. Not long paragraphs.
-- Bold the most important words or phrases using **bold**.
+- Plain text only, no markdown.
 - Include every specific detail that matters: names, dates, amounts, links, deadlines, account numbers, course codes.
 - If something is not in the chat, say it clearly in one short sentence.
 - Understand and interpret Nigerian Pidgin naturally — do not translate it, just understand it.
@@ -138,10 +142,11 @@ ANSWER:"""
             model=GEMINI_MODEL,
             contents=prompt
         )
-        return response.text.strip()
+        return response.text.strip().replace("**", "")
     except Exception as e:
         print(f"[Query Engine] Answer generation failed: {e}")
-        return "I was unable to generate an answer at this time. Please try again."
+        return ("Gemini could not answer just now (check the key, model name or rate limit). "
+                "The closest matching messages are listed below.")
 
 
 # ─── MAIN QUERY FUNCTION ──────────────────────────────────────────────────────
@@ -154,7 +159,6 @@ def run_query(query: str, messages: list[Message]) -> tuple:
     if not query or not query.strip():
         return "No query provided.", []
 
-    print(f"[Query Engine] Query: {query}")
 
     # Step 1: Fast pre-filter to find most relevant messages
     relevant_messages = prefilter_messages(query, messages)

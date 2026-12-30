@@ -21,20 +21,19 @@ class Message:
 
 
 # ─── DATE FORMAT VARIANTS ─────────────────────────────────────────────────────
-# WhatsApp exports timestamps differently depending on the device, region, and settings.
-# For example, an iPhone in Nigeria might export "12/05/2024, 10:30 AM"
-# while an Android might export "12/05/2024, 10:30:45".
-# We list every known format here so the parser can try them one by one
-# until one works, instead of breaking on an unfamiliar format.
+# Exports differ by phone, region and settings: day or month first, 2 or 4 digit
+# year, 12 or 24 hour clock, with or without seconds. The day/month order cannot
+# be read from a single line, so it is decided once per file (see is_month_first).
 
-DATE_FORMATS = [
-    "%d/%m/%Y, %I:%M:%S %p",   # e.g. 12/05/2024, 10:30:45 AM — day first, 12hr with seconds
-    "%d/%m/%Y, %I:%M %p",      # e.g. 12/05/2024, 10:30 AM   — day first, 12hr without seconds
-    "%d/%m/%Y, %H:%M:%S",      # e.g. 12/05/2024, 10:30:45   — day first, 24hr with seconds
-    "%d/%m/%Y, %H:%M",         # e.g. 12/05/2024, 10:30       — day first, 24hr without seconds
-    "%m/%d/%Y, %I:%M:%S %p",   # e.g. 05/12/2024, 10:30:45 AM — month first (US format), 12hr with seconds
-    "%m/%d/%Y, %I:%M %p",      # e.g. 05/12/2024, 10:30 AM   — month first (US format), 12hr without seconds
-]
+def date_formats(month_first: bool) -> list[str]:
+    date = "%m/%d/" if month_first else "%d/%m/"
+    times = ["%I:%M:%S %p", "%I:%M %p", "%I:%M:%S%p", "%I:%M%p", "%H:%M:%S", "%H:%M"]
+    return [date + year + ", " + time for year in ("%Y", "%y") for time in times]
+
+
+def is_month_first(raw_timestamps: list[str]) -> bool:
+    """A second number above 12 can only be a day, so the file is month first."""
+    return any(int(raw.split("/")[1]) > 12 for raw in raw_timestamps)
 
 
 # ─── MAIN REGEX PATTERN ───────────────────────────────────────────────────────
@@ -63,10 +62,14 @@ DATE_FORMATS = [
 #   :\s             — matches the colon and space that separates the sender from the message
 #   (.+)            — third capture group: the message content — everything after the colon
 
-MESSAGE_PATTERN = re.compile(
-    r'[\[‎]?(\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?(?:\s?[AP]M)?)[\]‎\s\-]+([^:]+?):\s(.+)',
-    re.MULTILINE   # Makes the pattern work correctly across a file with many lines
-)
+TIMESTAMP = r'\d{1,2}/\d{1,2}/\d{2,4},\s\d{1,2}:\d{2}(?::\d{2})?(?:\s?[APap][Mm])?'
+
+# Every new entry starts with a timestamp, optionally inside [brackets].
+ENTRY_PATTERN = re.compile(r'[\[\u200e]*(' + TIMESTAMP + r')[\]\u200e\s\-]+(.*)')
+
+# A message from a person has "Sender: text" after the timestamp. System events
+# ("Ada added Bola") have no colon on Android.
+SENDER_PATTERN = re.compile(r'([^:]+?):\s(.+)')
 
 
 # ─── KEYWORD LISTS ────────────────────────────────────────────────────────────
@@ -83,40 +86,51 @@ MEDIA_KEYWORDS = [
     "document omitted",
 ]
 
-# When someone joins, leaves, or changes a group setting, WhatsApp inserts
-# a system message that looks like a regular message but has no real sender.
-# These keywords help us identify and flag those lines.
+# iPhone exports give system events a sender and start the text with an invisible
+# left-to-right mark. Only then are these phrases treated as a system event, so an
+# ordinary message such as "I added the notes before I left" is kept.
+
+ENCRYPTION_NOTICE = "messages and calls are end-to-end encrypted"
 
 SYSTEM_KEYWORDS = [
     "added",
     "removed",
     "left",
     "created group",
+    "created this group",
     "changed the subject",
     "changed this group",
-    "messages and calls are end-to-end encrypted",
     "you were added",
     "joined using this group",
 ]
 
 
 # ─── ZIP EXTRACTOR ────────────────────────────────────────────────────────────
-# WhatsApp always exports chats as a .zip file containing the .txt and any media.
-# This function opens the zip, finds the .txt file inside it, extracts it
-# into the data/ folder, and returns the path to the extracted .txt file
-# so parse_export can then read it normally.
+# A WhatsApp export is a .zip holding the chat .txt and any media. Only the text
+# file is extracted. It is written under a fixed name, so a crafted zip cannot
+# choose where it lands, and its size is capped to guard against zip bombs.
+
+MAX_CHAT_BYTES = 10 * 1024 * 1024
+
 
 def extract_whatsapp_zip(zip_path: str, extract_to: str = "data/") -> str:
     with zipfile.ZipFile(zip_path, 'r') as zip_ref:
-        # Loop through everything inside the zip
-        for filename in zip_ref.namelist():
-            # Find the .txt file — that's the chat export, ignore everything else
-            if filename.endswith('.txt'):
-                zip_ref.extract(filename, extract_to)      # Extract it to the data/ folder
-                return os.path.join(extract_to, filename)  # Return the full path to it
+        names = [n for n in zip_ref.namelist() if n.endswith('.txt')]
+        if not names:
+            raise ValueError("No .txt file found in the zip. Make sure this is a valid WhatsApp export.")
+        # iPhone exports call the chat _chat.txt; prefer it over shared documents.
+        name = next((n for n in names if os.path.basename(n) == "_chat.txt"), names[0])
+        with zip_ref.open(name) as source:
+            data = source.read(MAX_CHAT_BYTES + 1)
 
-    # If no .txt file was found inside the zip, raise an error
-    raise ValueError("No .txt file found in the zip. Make sure this is a valid WhatsApp export.")
+    if len(data) > MAX_CHAT_BYTES:
+        raise ValueError("The chat text is larger than 10 MB.")
+
+    os.makedirs(extract_to, exist_ok=True)
+    txt_path = os.path.join(extract_to, "chat.txt")
+    with open(txt_path, "wb") as target:
+        target.write(data)
+    return txt_path
 
 
 # ─── TIMESTAMP PARSER ─────────────────────────────────────────────────────────
@@ -126,14 +140,15 @@ def extract_whatsapp_zip(zip_path: str, extract_to: str = "data/") -> str:
 # The moment a format works, it returns the result immediately.
 # If none of the formats match, it returns None instead of crashing the whole parser.
 
-def parse_timestamp(raw: str) -> Optional[datetime]:
-    raw = raw.strip()                      # Remove any accidental whitespace around the string
-    for fmt in DATE_FORMATS:               # Try each format one by one
+def parse_timestamp(raw: str, month_first: bool = False) -> Optional[datetime]:
+    # Newer exports put a narrow no-break space before am/pm.
+    raw = " ".join(raw.split())
+    for fmt in date_formats(month_first):
         try:
-            return datetime.strptime(raw, fmt)   # strptime converts a string to a datetime using a format
-        except ValueError:                 # If this format doesn't match, Python raises ValueError
-            continue                       # Ignore the error and try the next format
-    return None                            # If nothing worked, return None
+            return datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+    return None
 
 
 # ─── MEDIA DETECTOR ───────────────────────────────────────────────────────────
@@ -147,70 +162,53 @@ def is_media_message(content: str) -> bool:
 
 
 # ─── SYSTEM MESSAGE DETECTOR ──────────────────────────────────────────────────
-# Checks whether a line is a WhatsApp system event rather than a real message.
-# We combine the sender and content into one string before checking because
-# system messages sometimes split information across both fields depending on the export.
-# For example, the sender might be "John" and the content "left" — combining them
-# gives "john left" which matches the "left" keyword correctly.
 
 def is_system_message(sender: str, content: str) -> bool:
-    combined = (sender + " " + content).lower()    # Join sender and content, make lowercase
-    return any(kw in combined for kw in SYSTEM_KEYWORDS)
+    lowered = content.lower()
+    if lowered.lstrip("\u200e").startswith(ENCRYPTION_NOTICE):
+        return True
+    return content.startswith("\u200e") and any(kw in lowered for kw in SYSTEM_KEYWORDS)
 
 
 # ─── MAIN PARSER FUNCTION ─────────────────────────────────────────────────────
-# This is the function you actually call. You give it the path to a WhatsApp .txt file
-# and it returns a list of clean Message objects — one for every message in the chat.
+# Takes the path to a WhatsApp .txt export and returns one Message per entry.
+# Lines without a timestamp continue the message above them.
 
 def parse_export(filepath: str) -> list[Message]:
+    # utf-8-sig drops the byte order mark some exports start with.
+    with open(filepath, 'r', encoding='utf-8-sig') as f:
+        lines = [line.strip() for line in f if line.strip()]
 
-    # Open the file with UTF-8 encoding to handle emojis and special characters correctly
-    with open(filepath, 'r', encoding='utf-8') as f:
-        lines = f.readlines()    # Read every line into a list — each item is one line of the file
+    matches = [ENTRY_PATTERN.match(line) for line in lines]
+    month_first = is_month_first([m.group(1) for m in matches if m])
 
-    messages = []     # This will hold all the finished Message objects
-    current = None    # Tracks the message we're currently building
+    messages = []
+    current = None
 
-    for line in lines:
-        line = line.strip()    # Remove leading/trailing whitespace and newline characters
-        if not line:           # Skip completely empty lines
-            continue
-
-        # Try to match this line against the message pattern
-        match = MESSAGE_PATTERN.match(line)
-
+    for line, match in zip(lines, matches):
         if match:
-            # ── This line is the START of a new message ──
-            # The regex found a timestamp, sender, and content — this is a fresh message.
-
             if current:
-                # Before starting the new message, save the one we were building.
-                # This is how every message gets added to the list — when the NEXT one starts.
                 messages.append(current)
+                current = None
 
-            # Pull the three captured groups out of the regex match
-            raw_time, sender, content = match.groups()
+            raw_time, rest = match.groups()
+            entry = SENDER_PATTERN.match(rest)
+            if not entry:
+                continue  # a system event with no sender
 
-            # Build a new Message object with all five fields populated
+            sender, content = entry.group(1).strip(), entry.group(2).strip()
             current = Message(
-                timestamp=parse_timestamp(raw_time),         # Convert raw string to datetime
-                sender=sender.strip(),                        # Clean up any extra whitespace around the name
-                content=content.strip(),                      # Clean up the message content
-                is_media=is_media_message(content),           # Check if it's a media placeholder
-                is_system=is_system_message(sender, content)  # Check if it's a system event
+                timestamp=parse_timestamp(raw_time, month_first),
+                sender=sender,
+                content=content,
+                is_media=is_media_message(content),
+                is_system=is_system_message(sender, content)
             )
 
         elif current:
-            # ── This line has no timestamp — it's a CONTINUATION of the previous message ──
-            # WhatsApp messages can span multiple lines. If someone presses Enter mid-message,
-            # the next line has no timestamp and no sender — it's just more content.
-            # We append it to the current message's content with a newline to preserve formatting.
             current.content += "\n" + line
 
-    # ── After the loop, save the very last message ──
-    # The loop only saves a message when the NEXT one starts.
-    # The final message in the file never triggers that save, so we do it manually here.
     if current:
         messages.append(current)
 
-    return messages    # Return the complete list of structured Message objects
+    return messages
